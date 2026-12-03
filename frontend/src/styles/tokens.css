@@ -1,0 +1,191 @@
+:root {
+  /* Brand Palette — Feishu / Linear Cobalt Blue */
+  --tt-brand-50: #f0f5ff;
+  --tt-brand-100: #e1ebff;
+  --tt-brand-200: #c2d6ff;
+  --tt-brand-500: #3370ff;
+  --tt-brand-600: #245bdb;
+  --tt-brand-700: #1b47b2;
+
+  /* Semantic Colors */
+  --tt-success-bg: #e8f8f0;
+  --tt-success-fg: #0c7a4b;
+  --tt-success-border: #bce8d3;
+  --tt-warning-bg: #fff6e8;
+  --tt-warning-fg: #b85c00;
+  --tt-warning-border: #fad9a8;
+  --tt-danger-bg: #feeced;
+  --tt-danger-fg: #c92a35;
+  --tt-danger-border: #f8c3c6;
+
+  /* Neutral Surfaces & Text */
+  --tt-bg-canvas: #f5f6f8;
+  --tt-bg-sidebar: #f8f9fb;
+  --tt-bg-surface: #ffffff;
+  --tt-bg-subtle: #f7f8fa;
+  --tt-bg-hover: #f2f3f5;
+  --tt-bg-active: #e8f0ff;
+
+  --tt-text-primary: #1f2329;
+  --tt-text-regular: #4e5969;
+  --tt-text-secondary: #646a73;
+  --tt-text-muted: #8f959e;
+
+  --tt-border: #e5e6eb;
+  --tt-border-light: #eff0f3;
+  --tt-border-strong: #d0d3d8;
+
+  /* Elevation & Radius */
+  --tt-radius-xs: 4px;
+  --tt-radius-sm: 6px;
+  --tt-radius-md: 8px;
+  --tt-radius-lg: 10px;
+  --tt-radius-xl: 12px;
+
+  --tt-shadow-xs: 0 1px 2px rgba(31, 35, 41, 0.04);
+  --tt-shadow-sm: 0 2px 8px rgba(31, 35, 41, 0.06);
+  --tt-shadow-md: 0 8px 24px rgba(31, 35, 41, 0.08);
+  --tt-shadow-lg: 0 16px 40px rgba(31, 35, 41, 0.12);
+
+  /* Element Plus Theme Overrides */
+  --el-color-primary: #3370ff;
+  --el-color-primary-light-3: #6694ff;
+  --el-color-primary-light-5: #8fb0ff;
+  --el-color-primary-light-7: #bad0ff;
+  --el-color-primary-light-8: #d6e4ff;
+  --el-color-primary-light-9: #eff4ff;
+  --el-color-primary-dark-2: #245bdb;
+
+  --el-color-success: #16a34a;
+  --el-color-warning: #d97706;
+  --el-color-danger: #dc2626;
+  --el-color-info: #646a73;
+
+  --el-text-color-primary: #1f2329;
+  --el-text-color-regular: #4e5969;
+  --el-text-color-secondary: #8f959e;
+  --el-border-color: #e5e6eb;
+  --el-border-color-light: #eff0f3;
+  --el-border-color-lighter: #f2f3f5;
+  --el-fill-color-light: #f7f8fa;
+  --el-fill-color-blank: #ffffff;
+
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
+  --el-font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+
+  color: var(--tt-text-primary);
+  background-color: var(--tt-bg-canvas);
+  font-family: var(--el-font-family);
+  font-size: 14px;
+  line-height: 1.5;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Element Plus Component Refinements */
+.el-button {
+  font-weight: 500;
+  border-radius: var(--tt-radius-sm);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.el-button--primary:not(.is-plain):not(.is-text):not(.is-link) {
+  box-shadow: 0 1px 2px rgba(51, 112, 255, 0.2);
+}
+.el-input__wrapper,
+.el-select__wrapper,
+.el-textarea__inner {
+  border-radius: var(--tt-radius-sm) !important;
+  box-shadow: 0 0 0 1px var(--tt-border) inset !important;
+  transition: box-shadow 0.15s ease !important;
+}
+.el-input__wrapper:hover,
+.el-select__wrapper:hover,
+.el-textarea__inner:hover {
+  box-shadow: 0 0 0 1px #b8bec8 inset !important;
+}
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused,
+.el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--tt-brand-500) inset, 0 0 0 3px rgba(51, 112, 255, 0.12) !important;
+}
+.el-card {
+  border: 1px solid var(--tt-border) !important;
+  border-radius: var(--tt-radius-lg) !important;
+  box-shadow: var(--tt-shadow-xs) !important;
+}
+.el-card__header {
+  padding: 14px 18px !important;
+  border-bottom: 1px solid var(--tt-border-light) !important;
+  font-size: 14px;
+  font-weight: 600;
+}
+.el-card__body {
+  padding: 18px !important;
+}
+.el-dialog {
+  border-radius: var(--tt-radius-xl) !important;
+  padding: 0 !important;
+  overflow: hidden;
+  box-shadow: var(--tt-shadow-lg) !important;
+  max-width: calc(100vw - 24px);
+}
+.el-dialog__header {
+  margin: 0 !important;
+  padding: 16px 20px !important;
+  border-bottom: 1px solid var(--tt-border-light);
+}
+.el-dialog__title {
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  color: var(--tt-text-primary) !important;
+}
+.el-dialog__body {
+  padding: 18px 20px !important;
+  color: var(--tt-text-regular) !important;
+}
+.el-dialog__footer {
+  padding: 12px 20px 16px !important;
+  border-top: 1px solid var(--tt-border-light);
+  background: var(--tt-bg-subtle);
+}
+.el-table {
+  --el-table-header-bg-color: #f8f9fb;
+  --el-table-header-text-color: #646a73;
+  --el-table-row-hover-bg-color: #f6f8fc;
+  --el-table-border-color: #eff0f3;
+  font-size: 13.5px;
+}
+.el-table th.el-table__cell {
+  font-weight: 600;
+  font-size: 12.5px;
+  padding: 10px 0;
+}
+.el-table td.el-table__cell {
+  padding: 11px 0;
+}
+.el-tag {
+  border-radius: 5px;
+  font-weight: 500;
+}
+.el-alert {
+  border-radius: var(--tt-radius-md) !important;
+}
+.el-form-item {
+  margin-bottom: 16px;
+}
+.el-form-item__label {
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  color: var(--tt-text-primary) !important;
+  padding-bottom: 6px !important;
+  line-height: 1.4 !important;
+}
+.el-empty {
+  padding: 36px 16px !important;
+}
+.el-empty__description p {
+  color: var(--tt-text-muted) !important;
+  font-size: 13px !important;
+}

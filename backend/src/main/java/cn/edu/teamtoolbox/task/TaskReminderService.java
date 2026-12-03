@@ -44,6 +44,8 @@ public class TaskReminderService {
     private void notifyAssignees(TaskEntity task, String type, String title, String eventType) {
         String dueVersion = String.valueOf(task.getDueAt().toEpochMilli());
         assignmentRepository.findAllByTaskIdAndStatus(task.getId(), "ACTIVE").stream()
+                .filter(assignment -> task.getDeliveryMode() != TaskDeliveryMode.INDIVIDUAL
+                        || (assignment.getProgress() != TaskStatus.SUBMITTED && assignment.getProgress() != TaskStatus.COMPLETED))
                 .filter(assignment -> membershipRepository.findByGroupIdAndUserIdAndStatus(
                         task.getGroupId(), assignment.getUserId(), "ACTIVE").isPresent())
                 .forEach(assignment ->

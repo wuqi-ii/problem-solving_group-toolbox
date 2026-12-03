@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Size;
 
 public record SubmitTaskRequest(
         @NotBlank @Size(max = 2000) String content,
-        String attachmentFileId
+        String attachmentFileId,
+        boolean finalDelivery
 ) {
 }

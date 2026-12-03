@@ -61,14 +61,20 @@ public class TaskService {
         if (request.dueAt() != null && request.dueAt().isBefore(Instant.now())) {
             throw new BusinessException(ErrorCode.INVALID_ARGUMENT, "截止时间必须晚于当前时间");
         }
-        List<String> assigneeIds = new LinkedHashSet<>(request.assigneeIds()).stream().toList();
-        assigneeIds.forEach(userId -> membershipRepository
-                .findByGroupIdAndUserIdAndStatus(groupId, userId, "ACTIVE")
-                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_ARGUMENT, "被指派人不是小组成员")));
+        List<String> assigneeIds = request.allMembers()
+                ? membershipRepository.findAllByGroupIdAndStatus(groupId, "ACTIVE").stream().map(item -> item.getUserId())
+                        .filter(id -> !requesterId.equals(id)).toList()
+                : new LinkedHashSet<>(request.assigneeIds() == null ? List.<String>of() : request.assigneeIds()).stream().toList();
+        validateAssignees(groupId, assigneeIds);
+        TaskDeliveryMode mode = request.deliveryMode() == null ? TaskDeliveryMode.LEGACY : request.deliveryMode();
+        validatePublisherAssignment(mode, requesterId, assigneeIds);
+        validateCoordinator(mode, request.coordinatorId(), assigneeIds);
 
         TaskEntity task = taskRepository.save(new TaskEntity(
                 groupId, request.title().trim(), normalize(request.description()), request.priority(),
                 requesterId, request.dueAt()));
+        task.configureDelivery(mode, mode == TaskDeliveryMode.COLLABORATIVE ? request.coordinatorId() : null);
+        task.setAttachmentFileId(validateAttachment(groupId, request.attachmentFileId()));
         assignmentRepository.saveAll(assigneeIds.stream()
                 .map(userId -> new TaskAssignmentEntity(task.getId(), userId)).toList());
         assigneeIds.stream().filter(userId -> !userId.equals(requesterId)).forEach(userId ->
@@ -87,8 +93,11 @@ public class TaskService {
     @Transactional
     public TaskView update(String taskId, String requesterId, UpdateTaskRequest request) {
         TaskEntity task = requireTask(taskId);
-        authorizationService.requireLeaderOrPermission(task.getGroupId(), requesterId, PermissionType.TASK_CREATE);
-        if (!List.of(TaskStatus.OPEN, TaskStatus.IN_PROGRESS, TaskStatus.NEEDS_CHANGES).contains(task.getStatus())) {
+        authorizationService.requireMember(task.getGroupId(), requesterId);
+        if (!canEditAsPublisher(task, requesterId)) {
+            authorizationService.requireLeaderOrPermission(task.getGroupId(), requesterId, PermissionType.TASK_CREATE);
+        }
+        if (!editableStatus(task)) {
             throw new BusinessException(ErrorCode.CONFLICT, "当前任务状态不允许修改");
         }
         if (request.dueAt() != null && request.dueAt().isBefore(Instant.now())) {
@@ -96,6 +105,13 @@ public class TaskService {
         }
         List<String> assigneeIds = new LinkedHashSet<>(request.assigneeIds()).stream().toList();
         validateAssignees(task.getGroupId(), assigneeIds);
+        String coordinator = request.coordinatorId() == null ? task.getCoordinatorId() : request.coordinatorId();
+        validatePublisherAssignment(task.getDeliveryMode(), task.getCreatedBy(), assigneeIds);
+        validateCoordinator(task.getDeliveryMode(), coordinator, assigneeIds);
+        task.configureDelivery(task.getDeliveryMode(), coordinator);
+        if (request.attachmentFileId() != null || request.clearAttachment()) {
+            task.setAttachmentFileId(validateAttachment(task.getGroupId(), request.attachmentFileId()));
+        }
         task.update(request.title().trim(), normalize(request.description()), request.priority(), request.dueAt());
 
         Map<String, TaskAssignmentEntity> existing = assignmentRepository.findAllByTaskId(taskId).stream()
@@ -112,6 +128,7 @@ public class TaskService {
                 assignment.activate();
             }
         });
+        if (task.getDeliveryMode() == TaskDeliveryMode.INDIVIDUAL) updateIndividualStatus(task);
         String updateEvent = "task-updated:" + taskId + ":" + UUID.randomUUID();
         existing.values().stream()
                 .filter(item -> assigneeIds.contains(item.getUserId()))
@@ -142,7 +159,16 @@ public class TaskService {
     public TaskView start(String taskId, String requesterId) {
         TaskEntity task = requireTask(taskId);
         authorizationService.requireMember(task.getGroupId(), requesterId);
-        requireAssignee(taskId, requesterId);
+        TaskAssignmentEntity assignment = requireAssignee(taskId, requesterId);
+        if (task.getDeliveryMode() != TaskDeliveryMode.LEGACY) {
+            if (!isAcceptingWork(task) || !List.of(TaskStatus.OPEN, TaskStatus.NEEDS_CHANGES).contains(assignment.getProgress())) {
+                throw new BusinessException(ErrorCode.CONFLICT, "当前个人进度无法开始");
+            }
+            assignment.setProgress(TaskStatus.IN_PROGRESS);
+            if (task.getDeliveryMode() == TaskDeliveryMode.INDIVIDUAL) updateIndividualStatus(task);
+            else if (task.getStatus() == TaskStatus.OPEN) task.setStatus(TaskStatus.IN_PROGRESS);
+            return toView(task, requesterId);
+        }
         if (task.getStatus() != TaskStatus.OPEN && task.getStatus() != TaskStatus.NEEDS_CHANGES) {
             throw new BusinessException(ErrorCode.CONFLICT, "当前任务状态无法开始");
         }
@@ -154,21 +180,30 @@ public class TaskService {
     public TaskView submit(String taskId, String requesterId, SubmitTaskRequest request) {
         TaskEntity task = requireTask(taskId);
         authorizationService.requireMember(task.getGroupId(), requesterId);
-        requireAssignee(taskId, requesterId);
-        if (!List.of(TaskStatus.OPEN, TaskStatus.IN_PROGRESS, TaskStatus.NEEDS_CHANGES).contains(task.getStatus())) {
-            throw new BusinessException(ErrorCode.CONFLICT, "当前任务状态无法提交");
+        TaskAssignmentEntity assignment = requireAssignee(taskId, requesterId);
+        boolean collaborative = task.getDeliveryMode() == TaskDeliveryMode.COLLABORATIVE;
+        boolean finalDelivery = !collaborative || request.finalDelivery();
+        if (!isAcceptingWork(task) || (collaborative && finalDelivery
+                ? !canFinalize(task, requesterId, activeAssignments(task))
+                : !canSubmitWork(task, assignment))) {
+            throw new BusinessException(ErrorCode.CONFLICT, "当前进度无法提交");
         }
         int version = submissionRepository.findTopByTaskIdOrderByVersionNoDesc(taskId)
                 .map(item -> item.getVersionNo() + 1).orElse(1);
-        String attachmentFileId = normalize(request.attachmentFileId());
-        if (attachmentFileId != null) {
-            fileRepository.findById(attachmentFileId)
-                    .filter(file -> "ACTIVE".equals(file.getStatus()) && task.getGroupId().equals(file.getGroupId()))
-                    .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_ARGUMENT, "附件不属于当前小组或已被删除"));
+        String attachmentFileId = validateAttachment(task.getGroupId(), request.attachmentFileId());
+        TaskSubmissionEntity submission = new TaskSubmissionEntity(
+                taskId, requesterId, version, request.content().trim(), attachmentFileId);
+        submission.setFinalDelivery(finalDelivery);
+        submissionRepository.save(submission);
+        if (task.getDeliveryMode() == TaskDeliveryMode.INDIVIDUAL) {
+            assignment.setProgress(TaskStatus.SUBMITTED);
+            updateIndividualStatus(task);
+        } else if (finalDelivery) {
+            task.setStatus(TaskStatus.SUBMITTED);
+        } else {
+            assignment.setProgress(TaskStatus.SUBMITTED);
+            if (task.getStatus() == TaskStatus.OPEN) task.setStatus(TaskStatus.IN_PROGRESS);
         }
-        submissionRepository.save(new TaskSubmissionEntity(
-                taskId, requesterId, version, request.content().trim(), attachmentFileId));
-        task.setStatus(TaskStatus.SUBMITTED);
         return toView(task, requesterId);
     }
 
@@ -176,11 +211,24 @@ public class TaskService {
     public TaskView review(String taskId, String requesterId, ReviewTaskRequest request) {
         TaskEntity task = requireTask(taskId);
         authorizationService.requireLeaderOrPermission(task.getGroupId(), requesterId, PermissionType.TASK_REVIEW);
-        if (task.getStatus() != TaskStatus.SUBMITTED) {
-            throw new BusinessException(ErrorCode.CONFLICT, "只有待审核任务可以审核");
+        boolean individual = task.getDeliveryMode() == TaskDeliveryMode.INDIVIDUAL;
+        if (task.getStatus() == TaskStatus.CANCELLED || (!individual && task.getStatus() != TaskStatus.SUBMITTED)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "当前任务没有可审核的成果");
         }
-        TaskSubmissionEntity submission = submissionRepository.findTopByTaskIdOrderByVersionNoDesc(taskId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.CONFLICT, "任务还没有提交记录"));
+        TaskSubmissionEntity submission = request.submissionId() == null && !individual
+                ? submissionRepository.findTopByTaskIdOrderByVersionNoDesc(taskId).orElse(null)
+                : request.submissionId() == null ? null : submissionRepository.findById(request.submissionId()).orElse(null);
+        if (submission == null || !taskId.equals(submission.getTaskId()) || !submission.isFinalDelivery()) {
+            throw new BusinessException(ErrorCode.INVALID_ARGUMENT, "请选择本任务的待审核成果");
+        }
+        TaskAssignmentEntity reviewedAssignment = individual ? requireAssignee(taskId, submission.getSubmittedBy()) : null;
+        var versions = submissionRepository.findAllByTaskIdOrderByVersionNoDesc(taskId);
+        boolean latest = versions.stream().filter(TaskSubmissionEntity::isFinalDelivery)
+                .filter(item -> !individual || item.getSubmittedBy().equals(submission.getSubmittedBy()))
+                .findFirst().map(item -> item.getId().equals(submission.getId())).orElse(false);
+        if (!latest || (individual && reviewedAssignment.getProgress() != TaskStatus.SUBMITTED)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "此成果已更新或不再待审核");
+        }
         if (reviewRepository.findBySubmissionId(submission.getId()).isPresent()) {
             throw new BusinessException(ErrorCode.CONFLICT, "当前提交版本已经审核");
         }
@@ -190,12 +238,31 @@ public class TaskService {
             fileRepository.findById(submission.getAttachmentFileId())
                     .ifPresent(file -> file.setCategory("TASK_RESULT"));
         }
-        task.setStatus(request.decision() == ReviewDecision.APPROVED
-                ? TaskStatus.COMPLETED : TaskStatus.NEEDS_CHANGES);
+        TaskStatus resultStatus = request.decision() == ReviewDecision.APPROVED
+                ? TaskStatus.COMPLETED : TaskStatus.NEEDS_CHANGES;
+        if (individual) {
+            reviewedAssignment.setProgress(resultStatus);
+            updateIndividualStatus(task);
+        } else {
+            task.setStatus(resultStatus);
+        }
         String result = request.decision() == ReviewDecision.APPROVED ? "已通过" : "需要修改";
         notificationService.create(submission.getSubmittedBy(), "task-reviewed:" + submission.getId(),
                 "TASK_REVIEWED", "任务审核结果：" + result, task.getTitle(), "/tasks?group=" + task.getGroupId() + "&item=" + task.getId());
         return toView(task, requesterId);
+    }
+
+    public record ReviewMaterial(String title, String requirements, String submission, boolean hasAttachments) {}
+
+    @Transactional(readOnly = true)
+    public ReviewMaterial reviewMaterial(String taskId, String submissionId, String requesterId) {
+        TaskEntity task = requireTask(taskId);
+        authorizationService.requireLeaderOrPermission(task.getGroupId(), requesterId, PermissionType.TASK_REVIEW);
+        var submission = toView(task, requesterId).submissions().stream()
+                .filter(item -> item.id().equals(submissionId) && item.canReview())
+                .findFirst().orElseThrow(() -> new BusinessException(ErrorCode.CONFLICT, "该版本已无法审核"));
+        return new ReviewMaterial(task.getTitle(), task.getDescription(), submission.content(),
+                task.getAttachmentFileId() != null || submission.attachmentFileId() != null);
     }
 
     private TaskView toView(TaskEntity task, String requesterId) {
@@ -206,36 +273,53 @@ public class TaskService {
         List<TaskAssigneeView> assignees = allAssignments.stream()
                 .filter(item -> "ACTIVE".equals(item.getStatus()))
                 .filter(item -> users.containsKey(item.getUserId()))
-                .map(item -> new TaskAssigneeView(item.getUserId(), users.get(item.getUserId()).getNickname()))
+                .map(item -> new TaskAssigneeView(item.getUserId(), users.get(item.getUserId()).getNickname(), item.getProgress()))
                 .toList();
         List<TaskAssigneeView> historicalAssignees = allAssignments.stream()
                 .filter(item -> !"ACTIVE".equals(item.getStatus()))
                 .filter(item -> users.containsKey(item.getUserId()))
-                .map(item -> new TaskAssigneeView(item.getUserId(), users.get(item.getUserId()).getNickname()))
+                .map(item -> new TaskAssigneeView(item.getUserId(), users.get(item.getUserId()).getNickname(), item.getProgress()))
                 .toList();
-        List<TaskSubmissionView> submissions = submissionRepository
-                .findAllByTaskIdOrderByVersionNoDesc(task.getId()).stream()
-                .map(this::toSubmissionView)
-                .toList();
-        TaskSubmissionView latest = submissions.isEmpty() ? null : submissions.get(0);
-        boolean assignee = assignmentRepository.existsByTaskIdAndUserIdAndStatus(task.getId(), requesterId, "ACTIVE");
-        boolean canReview = task.getStatus() == TaskStatus.SUBMITTED
-                && authorizationService.isLeaderOrHas(task.getGroupId(), requesterId, PermissionType.TASK_REVIEW);
+        boolean individual = task.getDeliveryMode() == TaskDeliveryMode.INDIVIDUAL;
+        boolean reviewer = authorizationService.isLeaderOrHas(task.getGroupId(), requesterId, PermissionType.TASK_REVIEW);
+        var assignment = allAssignments.stream().filter(item -> "ACTIVE".equals(item.getStatus()))
+                .filter(item -> requesterId.equals(item.getUserId())).findFirst().orElse(null);
+        var active = allAssignments.stream().filter(item -> "ACTIVE".equals(item.getStatus())).toList();
+        TaskStatus effectiveStatus = individual && task.getStatus() != TaskStatus.CANCELLED
+                ? TaskStatus.aggregateIndividual(active) : task.getStatus();
+        var versions = submissionRepository.findAllByTaskIdOrderByVersionNoDesc(task.getId());
+        var pendingUsers = active.stream().filter(item -> item.getProgress() == TaskStatus.SUBMITTED)
+                .map(TaskAssignmentEntity::getUserId).collect(Collectors.toSet());
+        var seen = new java.util.HashSet<String>();
+        List<TaskSubmissionView> submissions = versions.stream()
+                .filter(item -> !individual || reviewer || requesterId.equals(item.getSubmittedBy()))
+                .map(item -> {
+                    boolean pending = item.isFinalDelivery() && (individual
+                            ? seen.add(item.getSubmittedBy()) && pendingUsers.contains(item.getSubmittedBy())
+                            : seen.add(task.getId()) && effectiveStatus == TaskStatus.SUBMITTED);
+                    return toSubmissionView(item, reviewer && effectiveStatus != TaskStatus.CANCELLED && pending);
+                }).toList();
+        TaskSubmissionView latest = submissions.stream().filter(TaskSubmissionView::finalDelivery).findFirst().orElse(null);
+        boolean canReview = submissions.stream().anyMatch(TaskSubmissionView::canReview);
         boolean canManage = !List.of(TaskStatus.COMPLETED, TaskStatus.CANCELLED, TaskStatus.SUBMITTED)
                 .contains(task.getStatus())
                 && authorizationService.isLeaderOrHas(task.getGroupId(), requesterId, PermissionType.TASK_CREATE);
         boolean overdue = task.getDueAt() != null && task.getDueAt().isBefore(Instant.now())
-                && !List.of(TaskStatus.COMPLETED, TaskStatus.CANCELLED).contains(task.getStatus());
+                && !List.of(TaskStatus.COMPLETED, TaskStatus.CANCELLED).contains(effectiveStatus);
+        String attachmentName = task.getAttachmentFileId() == null ? null
+                : fileRepository.findById(task.getAttachmentFileId()).map(GroupFileEntity::getDisplayName).orElse(null);
         return new TaskView(
                 task.getId(), task.getGroupId(), task.getTitle(), task.getDescription(), task.getPriority(),
-                task.getStatus(), task.getCreatedBy(), task.getDueAt(), assignees, historicalAssignees,
+                effectiveStatus, task.getCreatedBy(), task.getDueAt(), assignees, historicalAssignees,
                 latest, submissions,
-                assignee && List.of(TaskStatus.OPEN, TaskStatus.NEEDS_CHANGES).contains(task.getStatus()),
-                assignee && List.of(TaskStatus.OPEN, TaskStatus.IN_PROGRESS, TaskStatus.NEEDS_CHANGES).contains(task.getStatus()),
-                canReview, canManage, overdue);
+                task.getDeliveryMode(), task.getCoordinatorId(), task.getAttachmentFileId(), attachmentName,
+                canFinalize(task, requesterId, active),
+                false,
+                assignment != null && isAcceptingWork(task) && canSubmitWork(task, assignment),
+                canReview, canManage, canManage || (editableStatus(task) && canEditAsPublisher(task, requesterId)), overdue);
     }
 
-    private TaskSubmissionView toSubmissionView(TaskSubmissionEntity submission) {
+    private TaskSubmissionView toSubmissionView(TaskSubmissionEntity submission, boolean canReview) {
         TaskReviewEntity review = reviewRepository.findBySubmissionId(submission.getId()).orElse(null);
         GroupFileEntity attachment = submission.getAttachmentFileId() == null ? null
                 : fileRepository.findById(submission.getAttachmentFileId()).orElse(null);
@@ -245,24 +329,86 @@ public class TaskService {
                 submission.getSubmittedBy(), submission.getSubmittedAt(),
                 review == null ? null : review.getDecision(),
                 review == null ? null : review.getComment(),
+                submission.isFinalDelivery(), canReview && review == null,
                 review == null ? null : review.getReviewedAt());
     }
 
     private TaskEntity requireTask(String taskId) {
-        return taskRepository.findById(taskId)
+        return taskRepository.lockById(taskId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "任务不存在"));
     }
 
-    private void requireAssignee(String taskId, String userId) {
-        if (!assignmentRepository.existsByTaskIdAndUserIdAndStatus(taskId, userId, "ACTIVE")) {
-            throw new BusinessException(ErrorCode.FORBIDDEN, "你不是该任务的执行人");
+    private TaskAssignmentEntity requireAssignee(String taskId, String userId) {
+        return assignmentRepository.findAllByTaskIdAndStatus(taskId, "ACTIVE").stream()
+                .filter(item -> userId.equals(item.getUserId())).findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.FORBIDDEN, "你不是该任务的执行人"));
+    }
+
+    private List<TaskAssignmentEntity> activeAssignments(TaskEntity task) {
+        return assignmentRepository.findAllByTaskIdAndStatus(task.getId(), "ACTIVE");
+    }
+
+    private boolean isAcceptingWork(TaskEntity task) {
+        return task.getDeliveryMode() == TaskDeliveryMode.INDIVIDUAL
+                ? task.getStatus() != TaskStatus.CANCELLED
+                : List.of(TaskStatus.OPEN, TaskStatus.IN_PROGRESS, TaskStatus.NEEDS_CHANGES).contains(task.getStatus());
+    }
+
+    private boolean canSubmitWork(TaskEntity task, TaskAssignmentEntity assignment) {
+        if (task.getDeliveryMode() == TaskDeliveryMode.INDIVIDUAL && task.getCreatedBy().equals(assignment.getUserId())) return false;
+        return switch (task.getDeliveryMode()) {
+            case LEGACY, COLLABORATIVE -> true;
+            case INDIVIDUAL -> List.of(TaskStatus.OPEN, TaskStatus.IN_PROGRESS, TaskStatus.NEEDS_CHANGES)
+                    .contains(assignment.getProgress());
+        };
+    }
+
+    private boolean canFinalize(TaskEntity task, String requesterId, List<TaskAssignmentEntity> assignments) {
+        return task.getDeliveryMode() == TaskDeliveryMode.COLLABORATIVE && isAcceptingWork(task)
+                && requesterId.equals(task.getCoordinatorId())
+                && assignments.stream().anyMatch(item -> requesterId.equals(item.getUserId()))
+                && assignments.stream().allMatch(item -> item.getProgress() == TaskStatus.SUBMITTED);
+    }
+
+    private void updateIndividualStatus(TaskEntity task) {
+        task.setStatus(TaskStatus.aggregateIndividual(activeAssignments(task)));
+    }
+
+    private boolean editableStatus(TaskEntity task) {
+        return List.of(TaskStatus.OPEN, TaskStatus.IN_PROGRESS, TaskStatus.NEEDS_CHANGES).contains(task.getStatus());
+    }
+
+    private boolean canEditAsPublisher(TaskEntity task, String userId) {
+        return task.getDeliveryMode() == TaskDeliveryMode.COLLABORATIVE && task.getCreatedBy().equals(userId);
+    }
+
+    private void validatePublisherAssignment(TaskDeliveryMode mode, String publisher, List<String> assignees) {
+        if (mode == TaskDeliveryMode.INDIVIDUAL && assignees.contains(publisher)) {
+            throw new BusinessException(ErrorCode.INVALID_ARGUMENT, "独立提交任务不能将发布人设为执行人");
+        }
+    }
+
+    private void validateCoordinator(TaskDeliveryMode mode, String coordinatorId, List<String> assignees) {
+        if (mode == TaskDeliveryMode.COLLABORATIVE && (assignees.size() < 2 || coordinatorId == null || !assignees.contains(coordinatorId))) {
+            throw new BusinessException(ErrorCode.INVALID_ARGUMENT, "协作任务至少需要两名执行人，并从中选择汇总人");
         }
     }
 
     private void validateAssignees(String groupId, List<String> assigneeIds) {
+        if (assigneeIds.isEmpty()) throw new BusinessException(ErrorCode.INVALID_ARGUMENT, "请选择至少一名执行人");
         assigneeIds.forEach(userId -> membershipRepository
                 .findByGroupIdAndUserIdAndStatus(groupId, userId, "ACTIVE")
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_ARGUMENT, "被指派人不是小组成员")));
+    }
+
+    private String validateAttachment(String groupId, String requestedId) {
+        String fileId = normalize(requestedId);
+        if (fileId != null) {
+            fileRepository.findById(fileId)
+                    .filter(file -> "ACTIVE".equals(file.getStatus()) && groupId.equals(file.getGroupId()))
+                    .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_ARGUMENT, "附件不属于当前小组或已被删除"));
+        }
+        return fileId;
     }
 
     private String normalize(String value) {

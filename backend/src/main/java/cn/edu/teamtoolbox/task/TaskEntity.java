@@ -34,6 +34,24 @@ public class TaskEntity extends AuditableEntity {
     @Column(name = "due_at")
     private Instant dueAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "delivery_mode", nullable = false, length = 20)
+    private TaskDeliveryMode deliveryMode = TaskDeliveryMode.LEGACY;
+    @Column(name = "coordinator_id", length = 36)
+    private String coordinatorId;
+    @Column(name = "attachment_file_id", length = 36)
+    private String attachmentFileId;
+
+    public String getAttachmentFileId() { return attachmentFileId; }
+    public void setAttachmentFileId(String attachmentFileId) { this.attachmentFileId = attachmentFileId; }
+
+    public TaskDeliveryMode getDeliveryMode() { return deliveryMode; }
+    public String getCoordinatorId() { return coordinatorId; }
+    public void configureDelivery(TaskDeliveryMode mode, String coordinatorId) {
+        this.deliveryMode = mode;
+        this.coordinatorId = coordinatorId;
+    }
+
     protected TaskEntity() {
     }
 

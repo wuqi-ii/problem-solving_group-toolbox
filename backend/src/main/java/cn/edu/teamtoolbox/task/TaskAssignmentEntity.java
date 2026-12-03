@@ -23,6 +23,13 @@ public class TaskAssignmentEntity {
     @Column(name = "assigned_at", nullable = false)
     private Instant assignedAt;
 
+    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private TaskStatus progress = TaskStatus.OPEN;
+
+    public TaskStatus getProgress() { return progress; }
+    public void setProgress(TaskStatus progress) { this.progress = progress; }
+
     protected TaskAssignmentEntity() {
     }
 

@@ -3,6 +3,7 @@ import { http, type ApiResponse } from './http'
 export interface FileView {
   id: string
   groupId: string
+  folderId: string | null
   name: string
   contentType: string | null
   sizeBytes: number
@@ -40,9 +41,10 @@ export async function downloadTaskResults(groupId: string) {
   URL.revokeObjectURL(url)
 }
 
-export async function uploadFile(groupId: string, file: File, onProgress?: (percent: number) => void) {
+export async function uploadFile(groupId: string, file: File, onProgress?: (percent: number) => void, folderId?: string) {
   const form = new FormData()
   form.append('file', file)
+  if (folderId) form.append('folderId', folderId)
   const response = await http.post<ApiResponse<FileView>>(`/groups/${groupId}/files`, form, {
     onUploadProgress: (event) => {
       if (event.total) onProgress?.(Math.round(event.loaded * 100 / event.total))
@@ -77,4 +79,15 @@ export async function downloadFile(file: Pick<FileView, 'id' | 'name'>) {
   anchor.download = file.name
   anchor.click()
   URL.revokeObjectURL(url)
+}
+
+export interface FileFolder { id: string; groupId: string; name: string }
+export async function listFileFolders(groupId: string) {
+  return (await http.get<ApiResponse<FileFolder[]>>(`/groups/${groupId}/file-folders`)).data.data
+}
+export async function createFileFolder(groupId: string, name: string) {
+  return (await http.post<ApiResponse<FileFolder>>(`/groups/${groupId}/file-folders`, { name })).data.data
+}
+export async function moveFileToFolder(fileId: string, folderId: string | null) {
+  await http.patch(`/files/${fileId}/folder`, { folderId })
 }

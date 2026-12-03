@@ -12,6 +12,8 @@ public record TaskSubmissionView(
         Instant submittedAt,
         ReviewDecision reviewDecision,
         String reviewComment,
+        boolean finalDelivery,
+        boolean canReview,
         Instant reviewedAt
 ) {
 }

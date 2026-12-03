@@ -13,5 +13,8 @@ public record UpdateTaskRequest(
         @Size(max = 2000) String description,
         @NotNull TaskPriority priority,
         Instant dueAt,
-        @NotEmpty List<String> assigneeIds
+        @NotEmpty List<String> assigneeIds,
+        String coordinatorId,
+        String attachmentFileId,
+        boolean clearAttachment
 ) {}

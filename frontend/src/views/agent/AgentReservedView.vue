@@ -1,16 +1,76 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { Lock, MagicStick } from '@element-plus/icons-vue'
+import PageHeader from '@/components/PageHeader.vue'
 import { getAgentCapabilities, type AgentCapabilitiesView } from '@/api/agent'
 
 const capabilities = ref<AgentCapabilitiesView>()
-onMounted(async () => { capabilities.value = await getAgentCapabilities().catch(() => undefined) })
+onMounted(async () => {
+  capabilities.value = await getAgentCapabilities().catch(() => undefined)
+})
 </script>
 
 <template>
-  <section class="page-heading"><div><span class="eyebrow">AI AGENT · RESERVED</span><h2>AI 协作助手</h2><p>接口和扩展位置已经预留，完成基础系统后再接入 DeepSeek API。</p></div><el-tag type="warning" effect="light">最后阶段接入</el-tag></section>
+  <PageHeader
+    title="AI 协作助手"
+    subtitle="审核辅助已接入任务审核弹窗，其余协作工具仍在规划中"
+  >
+    <template #badge>
+      <span class="tt-pill tt-pill--warning">通用助手预留</span>
+    </template>
+  </PageHeader>
+
   <div class="agent-reserved-grid">
-    <el-card class="tool-panel agent-intro"><el-icon size="32"><MagicStick /></el-icon><h3>当前不会调用任何模型</h3><p>AI 总开关保持关闭，没有配置 API 密钥，也不会将任务、聊天或文件发送给第三方。未来 Agent 只能通过经过权限校验的工具调用现有业务服务。</p><el-alert title="预留供应商：DeepSeek；业务层通过统一适配接口调用，可替换模型实现。" type="info" :closable="false" /></el-card>
-    <el-card class="tool-panel"><template #header><strong>已预留的工具契约</strong></template><div v-for="tool in capabilities?.plannedTools ?? []" :key="tool.name" class="agent-tool-row"><div><strong>{{ tool.description }}</strong><code>{{ tool.name }}</code></div><div><el-tag size="small">{{ tool.riskLevel }}</el-tag><el-icon v-if="tool.confirmationRequired"><Lock /></el-icon></div></div></el-card>
+    <el-card class="tool-panel agent-intro">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <div class="wb-metric-icon indigo" style="width: 40px; height: 40px; font-size: 20px">
+          <el-icon><MagicStick /></el-icon>
+        </div>
+        <div>
+          <h3>审核任务成果时可生成 AI 建议</h3>
+          <span class="muted">DeepSeek Flash</span>
+        </div>
+      </div>
+      <p>
+        在待审核成果中点击「生成审核建议」，可将任务要求与该版本的提交说明发送给模型。
+        未来 Agent 仅能通过经过权限校验的工具调用现有业务服务，并遵循最小权限与人工确认机制。
+      </p>
+      <el-alert
+        title="审核决定由审核人确认，模型建议可追加到审核意见后编辑。"
+        type="info"
+        :closable="false"
+        show-icon
+      />
+    </el-card>
+
+    <el-card class="tool-panel">
+      <template #header>
+        <div style="display: flex; align-items: center; justify-content: space-between">
+          <strong>已预留的工具契约</strong>
+          <span class="tt-pill">{{ capabilities?.plannedTools?.length ?? 0 }} 项</span>
+        </div>
+      </template>
+
+      <el-empty v-if="!(capabilities?.plannedTools?.length)" description="暂无工具契约信息" />
+      <div v-else>
+        <div v-for="tool in capabilities.plannedTools" :key="tool.name" class="agent-tool-row">
+          <div style="min-width: 0">
+            <strong>{{ tool.description }}</strong>
+            <code>{{ tool.name }}</code>
+          </div>
+          <div class="agent-tool-row__tags">
+            <el-tag size="small" effect="plain">{{ tool.riskLevel }}</el-tag>
+            <el-icon
+              v-if="tool.confirmationRequired"
+              style="color: var(--tt-warning-fg)"
+              title="执行前需人工确认"
+              aria-label="执行前需人工确认"
+            >
+              <Lock />
+            </el-icon>
+          </div>
+        </div>
+      </div>
+    </el-card>
   </div>
 </template>

@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Download } from '@element-plus/icons-vue'
+import { Download, Search } from '@element-plus/icons-vue'
 import { downloadPickup, inspectPickup, type PickupView } from '@/api/transfers'
 import { apiErrorMessage } from '@/api/errors'
+import { formatDateTime24 } from '@/utils/ui'
+
 const route = useRoute()
+const router = useRouter()
 const code = ref('')
 const result = ref<{ code: string; item: PickupView }>()
 const loading = ref(false)
@@ -57,4 +60,47 @@ watch(() => route.params.code, value => {
   if (code.value) void inspect()
 }, { immediate: true })
 </script>
-<template><main class="pickup-page"><div class="pickup-shell"><div class="brand-mark">取</div><span class="eyebrow">TEAM TOOLBOX</span><h1>输入取件码</h1><p>输入发送方提供的取件码，在有效期内下载文件。</p><div class="pickup-search"><el-input v-model="code" maxlength="10" size="large" placeholder="10 位取件码" aria-label="10 位取件码" @keyup.enter="inspect" /><el-button type="primary" size="large" :loading="loading" @click="inspect">查询</el-button></div><el-card v-if="result" class="pickup-result"><strong>{{ result.item.fileName }}</strong><span>剩余 {{ result.item.remainingDownloads }} 次 · {{ new Date(result.item.expiresAt).toLocaleString('zh-CN', { hour12: false }) }} 到期</span><el-button type="primary"  :loading="downloading" :icon="Download" @click="download">下载文件</el-button></el-card><el-button text class="back-login" @click="$router.push('/')">返回系统</el-button></div></main></template>
+
+<template>
+  <main class="pickup-page">
+    <div class="pickup-shell">
+      <div style="display: flex; align-items: center; gap: 10px">
+        <div class="brand-mark">取</div>
+        <span class="tt-pill tt-pill--brand">免登录匿名取件</span>
+      </div>
+      <h1>凭取件码提取文件</h1>
+      <p>输入发送方分享的 10 位取件码，核对文件信息后即可在有效期内直接下载。</p>
+
+      <div class="pickup-search">
+        <el-input
+          v-model="code"
+          maxlength="10"
+          size="large"
+          clearable
+          placeholder="请输入 10 位取件码"
+          aria-label="10 位取件码"
+          @keyup.enter="inspect"
+        />
+        <el-button type="primary" size="large" :icon="Search" :loading="loading" @click="inspect">
+          查询文件
+        </el-button>
+      </div>
+
+      <div v-if="result" class="pickup-result">
+        <div>
+          <strong>{{ result.item.fileName }}</strong>
+          <div style="margin-top: 4px">
+            <span>剩余可下载 {{ result.item.remainingDownloads }} 次 · {{ formatDateTime24(result.item.expiresAt) }} 到期</span>
+          </div>
+        </div>
+        <el-button type="primary" :loading="downloading" :icon="Download" @click="download">
+          立即下载文件
+        </el-button>
+      </div>
+
+      <el-button text class="back-login" @click="router.push('/')">
+        返回协作工作台
+      </el-button>
+    </div>
+  </main>
+</template>

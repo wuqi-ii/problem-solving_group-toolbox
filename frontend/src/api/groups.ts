@@ -25,8 +25,6 @@ export interface InvitationView {
   id: string
   code: string
   expiresAt: string
-  maxUses: number
-  usedCount: number
   status: 'ACTIVE' | 'EXPIRED' | 'EXHAUSTED' | 'CANCELLED'
   createdAt: string
 }
@@ -46,9 +44,9 @@ export async function listMembers(groupId: string) {
   return response.data.data
 }
 
-export async function createInvitation(groupId: string) {
+export async function createInvitation(groupId: string, expiresAt: string) {
   const response = await http.post<ApiResponse<InvitationView>>(
-    `/groups/${groupId}/invitations`, { validHours: 72, maxUses: 20 })
+    `/groups/${groupId}/invitations`, { expiresAt })
   return response.data.data
 }
 

@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Refresh } from '@element-plus/icons-vue'
+import PageHeader from '@/components/PageHeader.vue'
 import { listAuditLogs, type AuditLogView } from '@/api/audit'
+import { formatDateTime24 } from '@/utils/ui'
 
 const loading = ref(false)
 const logs = ref<AuditLogView[]>([])
@@ -38,27 +41,67 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="page-stack">
-    <div class="page-heading">
-      <div><span class="eyebrow">安全与追溯</span><h2>我的操作记录</h2><p>展示最近 100 条写操作，便于核对重要变更。</p></div>
-      <el-button :loading="loading" @click="load">刷新</el-button>
-    </div>
-    <el-card shadow="never">
+  <PageHeader
+    title="我的操作记录"
+    subtitle="展示最近 100 条写操作，便于追溯与核对重要变更"
+  >
+    <template #badge>
+      <span class="tt-pill">{{ logs.length }} 条</span>
+    </template>
+    <template #actions>
+      <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+    </template>
+  </PageHeader>
+
+  <el-skeleton v-if="loading && !logs.length" :rows="6" animated />
+  <div v-else-if="!logs.length" class="tt-surface">
+    <el-empty description="暂无操作记录" />
+  </div>
+  <template v-else>
+    <div class="file-table-wrap desktop-member-table">
       <el-table v-loading="loading" :data="logs" empty-text="暂无操作记录">
-        <el-table-column label="时间" min-width="180">
-          <template #default="scope">{{ new Date(scope.row.occurredAt).toLocaleString() }}</template>
+        <el-table-column label="时间" min-width="175">
+          <template #default="scope">{{ formatDateTime24(scope.row.occurredAt) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="110">
-          <template #default="scope"><el-tag effect="plain">{{ operationName(scope.row) }}</el-tag></template>
+          <template #default="scope">
+            <el-tag size="small" effect="plain">{{ operationName(scope.row) }}</el-tag>
+          </template>
         </el-table-column>
         <el-table-column label="业务对象" min-width="180">
-          <template #default="scope"><span :title="scope.row.path">{{ targetName(scope.row.path) }}</span></template>
+          <template #default="scope">
+            <span :title="scope.row.path" style="font-weight: 500">{{ targetName(scope.row.path) }}</span>
+          </template>
         </el-table-column>
-        <el-table-column label="结果" width="100">
-          <template #default="scope"><el-tag :type="scope.row.responseStatus < 400 ? 'success' : 'danger'">{{ scope.row.responseStatus }}</el-tag></template>
+        <el-table-column label="结果" width="95">
+          <template #default="scope">
+            <span class="tt-pill" :class="scope.row.responseStatus < 400 ? 'tt-pill--success' : 'tt-pill--danger'">
+              {{ scope.row.responseStatus }}
+            </span>
+          </template>
         </el-table-column>
-        <el-table-column label="来源 IP" min-width="190"><template #default="scope">{{ displayIp(scope.row.clientIp) }}</template></el-table-column>
+        <el-table-column label="来源 IP" min-width="190">
+          <template #default="scope">
+            <span class="muted">{{ displayIp(scope.row.clientIp) }}</span>
+          </template>
+        </el-table-column>
       </el-table>
-    </el-card>
-  </section>
+    </div>
+
+    <div class="mobile-member-list">
+      <article v-for="item in logs" :key="item.id" class="mobile-member-card">
+        <div class="mobile-member-card__top">
+          <strong style="font-size: 14px">{{ targetName(item.path) }}</strong>
+          <span class="tt-pill" :class="item.responseStatus < 400 ? 'tt-pill--success' : 'tt-pill--danger'">
+            {{ item.responseStatus }}
+          </span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px">
+          <el-tag size="small" effect="plain">{{ operationName(item) }}</el-tag>
+          <span class="muted">{{ formatDateTime24(item.occurredAt) }}</span>
+        </div>
+        <div class="muted">来源：{{ displayIp(item.clientIp) }}</div>
+      </article>
+    </div>
+  </template>
 </template>

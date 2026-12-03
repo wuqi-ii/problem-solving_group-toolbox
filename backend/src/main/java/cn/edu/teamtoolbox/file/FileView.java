@@ -16,6 +16,7 @@ public record FileView(
         String status,
         Instant deletedAt,
         boolean previewable,
+        String folderId,
         boolean canManage
 ) {
 }

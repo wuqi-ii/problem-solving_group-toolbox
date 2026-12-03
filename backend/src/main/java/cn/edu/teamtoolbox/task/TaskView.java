@@ -16,10 +16,16 @@ public record TaskView(
         List<TaskAssigneeView> historicalAssignees,
         TaskSubmissionView latestSubmission,
         List<TaskSubmissionView> submissions,
+        TaskDeliveryMode deliveryMode,
+        String coordinatorId,
+        String attachmentFileId,
+        String attachmentName,
+        boolean canFinalize,
         boolean canStart,
         boolean canSubmit,
         boolean canReview,
         boolean canManage,
+        boolean canEdit,
         boolean overdue
 ) {
 }

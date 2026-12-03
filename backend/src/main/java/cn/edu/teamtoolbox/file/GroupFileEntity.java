@@ -38,6 +38,12 @@ public class GroupFileEntity extends AuditableEntity {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    @Column(name = "folder_id", length = 36)
+    private String folderId;
+
+    public String getFolderId() { return folderId; }
+    public void setFolderId(String folderId) { this.folderId = folderId; }
+
     protected GroupFileEntity() {
     }
 

@@ -27,12 +27,6 @@ public class GroupInvitationEntity {
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
-    @Column(name = "max_uses", nullable = false)
-    private int maxUses;
-
-    @Column(name = "used_count", nullable = false)
-    private int usedCount;
-
     @Column(nullable = false, length = 20)
     private String status;
 
@@ -42,14 +36,12 @@ public class GroupInvitationEntity {
     protected GroupInvitationEntity() {
     }
 
-    public GroupInvitationEntity(String groupId, String code, String createdBy, Instant expiresAt, int maxUses) {
+    public GroupInvitationEntity(String groupId, String code, String createdBy, Instant expiresAt) {
         this.id = UUID.randomUUID().toString();
         this.groupId = groupId;
         this.code = code;
         this.createdBy = createdBy;
         this.expiresAt = expiresAt;
-        this.maxUses = maxUses;
-        this.usedCount = 0;
         this.status = "ACTIVE";
         this.createdAt = Instant.now();
     }
@@ -59,18 +51,11 @@ public class GroupInvitationEntity {
     public String getCode() { return code; }
     public String getCreatedBy() { return createdBy; }
     public Instant getExpiresAt() { return expiresAt; }
-    public int getMaxUses() { return maxUses; }
-    public int getUsedCount() { return usedCount; }
     public String getStatus() { return status; }
     public Instant getCreatedAt() { return createdAt; }
 
-    public void useOnce() {
-        usedCount++;
-        if (usedCount >= maxUses) status = "EXHAUSTED";
-    }
-
     public void cancel() { this.status = "CANCELLED"; }
     public void expireIfNecessary(Instant now) {
-        if ("ACTIVE".equals(status) && expiresAt.isBefore(now)) status = "EXPIRED";
+        if ("ACTIVE".equals(status) && !expiresAt.isAfter(now)) status = "EXPIRED";
     }
 }

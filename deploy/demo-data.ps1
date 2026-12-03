@@ -25,7 +25,7 @@ $member = Invoke-ApiJson POST "/auth/register" @{ account = $memberAccount; pass
 $leaderToken = $leader.accessToken
 $memberToken = $member.accessToken
 $group = Invoke-ApiJson POST "/groups" @{ name = "课程演示小组-$suffix"; description = "自动生成的课程答辩演示数据" } $leaderToken
-$invitation = Invoke-ApiJson POST "/groups/$($group.id)/invitations" @{ validHours = 24; maxUses = 5 } $leaderToken
+$invitation = Invoke-ApiJson POST "/groups/$($group.id)/invitations" @{ validHours = 24 } $leaderToken
 Invoke-ApiJson POST "/groups/join" @{ code = $invitation.code } $memberToken | Out-Null
 Invoke-ApiJson POST "/groups/$($group.id)/announcements" @{ content = "欢迎进入课程项目演示小组" } $leaderToken | Out-Null
 Invoke-ApiJson POST "/groups/$($group.id)/discussions" @{ content = "请在演示前完成需求原型检查" } $memberToken | Out-Null

@@ -33,6 +33,8 @@ import java.util.zip.ZipOutputStream;
 @Service
 public class GroupFileService {
     private final GroupFileRepository fileRepository;
+    private final GroupFileFolderRepository folderRepository;
+    private final cn.edu.teamtoolbox.task.TaskAssignmentRepository taskAssignmentRepository;
     private final FileStorageService storageService;
     private final GroupAuthorizationService authorizationService;
     private final UserRepository userRepository;
@@ -44,6 +46,8 @@ public class GroupFileService {
 
     public GroupFileService(
             GroupFileRepository fileRepository,
+            GroupFileFolderRepository folderRepository,
+            cn.edu.teamtoolbox.task.TaskAssignmentRepository taskAssignmentRepository,
             FileStorageService storageService,
             GroupAuthorizationService authorizationService,
             UserRepository userRepository,
@@ -54,6 +58,8 @@ public class GroupFileService {
             @Value("${app.storage.max-group-bytes:524288000}") long maxGroupBytes
     ) {
         this.fileRepository = fileRepository;
+        this.folderRepository = folderRepository;
+        this.taskAssignmentRepository = taskAssignmentRepository;
         this.storageService = storageService;
         this.authorizationService = authorizationService;
         this.userRepository = userRepository;
@@ -74,18 +80,26 @@ public class GroupFileService {
         try (ZipOutputStream zip = new ZipOutputStream(buffer)) {
             for (var task : taskRepository.findAllByGroupIdOrderByCreatedAtDesc(groupId)) {
                 if (task.getStatus() != TaskStatus.COMPLETED) continue;
-                var submission = taskSubmissionRepository.findTopByTaskIdOrderByVersionNoDesc(task.getId()).orElse(null);
-                if (submission == null || submission.getAttachmentFileId() == null) continue;
-                var file = fileRepository.findById(submission.getAttachmentFileId()).orElse(null);
-                if (file == null || !"ACTIVE".equals(file.getStatus())) continue;
-                zip.putNextEntry(new ZipEntry(safeArchiveName(task.getTitle()) + "-" + task.getId().substring(0, 8)
-                        + "-v" + submission.getVersionNo()
-                        + extensionOf(file.getDisplayName())));
-                try (var input = storageService.load(file.getStorageKey()).getInputStream()) {
-                    input.transferTo(zip);
+                var assignees = taskAssignmentRepository.findAllByTaskIdAndStatus(task.getId(), "ACTIVE").stream()
+                        .map(item -> item.getUserId()).collect(Collectors.toSet());
+                boolean individual = task.getDeliveryMode() == cn.edu.teamtoolbox.task.TaskDeliveryMode.INDIVIDUAL;
+                var seen = new java.util.HashSet<String>();
+                var submissions = taskSubmissionRepository.findAllByTaskIdOrderByVersionNoDesc(task.getId()).stream()
+                        .filter(item -> item.isFinalDelivery())
+                        .filter(item -> individual ? assignees.contains(item.getSubmittedBy()) && seen.add(item.getSubmittedBy()) : seen.add(task.getId()))
+                        .toList();
+                for (var submission : submissions) {
+                    if (submission.getAttachmentFileId() == null) continue;
+                    var file = fileRepository.findById(submission.getAttachmentFileId()).orElse(null);
+                    if (file == null || !"ACTIVE".equals(file.getStatus())) continue;
+                    zip.putNextEntry(new ZipEntry(safeArchiveName(task.getTitle()) + "-" + task.getId().substring(0, 8)
+                            + "-v" + submission.getVersionNo() + extensionOf(file.getDisplayName())));
+                    try (var input = storageService.load(file.getStorageKey()).getInputStream()) {
+                        input.transferTo(zip);
+                    }
+                    zip.closeEntry();
+                    count++;
                 }
-                zip.closeEntry();
-                count++;
             }
         } catch (IOException exception) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "任务成果打包失败");
@@ -104,8 +118,9 @@ public class GroupFileService {
     }
 
     @Transactional
-    public FileView upload(String groupId, String userId, MultipartFile multipartFile) {
+    public FileView upload(String groupId, String userId, MultipartFile multipartFile, String folderId) {
         authorizationService.requireMember(groupId, userId);
+        validateFolder(groupId, folderId);
         if (multipartFile.isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_ARGUMENT, "不能上传空文件");
         }
@@ -118,6 +133,7 @@ public class GroupFileService {
             GroupFileEntity entity = fileRepository.save(new GroupFileEntity(
                     groupId, originalName, storageKey, multipartFile.getContentType(),
                     multipartFile.getSize(), userId, nextVersion(groupId, originalName)));
+            entity.setFolderId(folderId);
             return toView(entity, userId, Map.of(userId, requireUser(userId)));
         } catch (IOException exception) {
             cleanup(storageKey);
@@ -155,6 +171,42 @@ public class GroupFileService {
         } catch (RuntimeException exception) {
             cleanup(storageKey);
             throw exception;
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<GroupFileFolder> listFolders(String groupId, String userId) {
+        authorizationService.requireMember(groupId, userId);
+        return folderRepository.findByGroupIdOrderByName(groupId);
+    }
+
+    @Transactional
+    public GroupFileFolder createFolder(String groupId, String userId, String name) {
+        authorizationService.requireMember(groupId, userId);
+        String clean = name.strip();
+        if (folderRepository.existsByGroupIdAndNameIgnoreCase(groupId, clean)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "已有同名文件夹");
+        }
+        try {
+            return folderRepository.saveAndFlush(new GroupFileFolder(groupId, clean));
+        } catch (org.springframework.dao.DataIntegrityViolationException exception) {
+            throw new BusinessException(ErrorCode.CONFLICT, "文件夹名称已存在或小组已变更");
+        }
+    }
+
+    @Transactional
+    public void move(String fileId, String userId, String folderId) {
+        GroupFileEntity file = requireActive(fileId);
+        authorizationService.requireMember(file.getGroupId(), userId);
+        if (!canManage(file, userId)) throw new BusinessException(ErrorCode.FORBIDDEN, "没有移动该文件的权限");
+        validateFolder(file.getGroupId(), folderId);
+        file.setFolderId(folderId);
+    }
+
+    private void validateFolder(String groupId, String folderId) {
+        if (folderId != null && folderRepository.findById(folderId)
+                .filter(folder -> groupId.equals(folder.getGroupId())).isEmpty()) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "当前小组中没有该文件夹");
         }
     }
 
@@ -230,6 +282,9 @@ public class GroupFileService {
     public void delete(String fileId, String userId) {
         GroupFileEntity file = requireActive(fileId);
         requireManage(file, userId);
+        if (taskRepository.existsByAttachmentFileId(fileId)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "该文件仍被任务引用，请先从任务中移除附件");
+        }
         if (taskSubmissionRepository.existsByAttachmentFileId(fileId)) {
             throw new BusinessException(ErrorCode.CONFLICT, "该文件已作为任务成果附件，不能删除");
         }
@@ -249,6 +304,9 @@ public class GroupFileService {
     public void purge(String fileId, String userId) {
         GroupFileEntity file = requireDeleted(fileId);
         requireManage(file, userId);
+        if (taskRepository.existsByAttachmentFileId(fileId)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "任务引用的文件不能永久删除");
+        }
         if (taskSubmissionRepository.existsByAttachmentFileId(fileId)) {
             throw new BusinessException(ErrorCode.CONFLICT, "任务成果引用的文件不能永久删除");
         }
@@ -274,7 +332,7 @@ public class GroupFileService {
                 file.getId(), file.getGroupId(), file.getDisplayName(), file.getContentType(),
                 file.getSizeBytes(), file.getUploadedBy(), uploader == null ? "未知成员" : uploader.getNickname(),
                 file.getCreatedAt(), file.getCategory(), file.getVersionNo(), file.getStatus(), file.getDeletedAt(),
-                isPreviewable(file), canManage(file, requesterId));
+                isPreviewable(file), file.getFolderId(), canManage(file, requesterId));
     }
 
     private boolean canManage(GroupFileEntity file, String userId) {

@@ -3,6 +3,9 @@ package cn.edu.teamtoolbox.file;
 import cn.edu.teamtoolbox.common.api.ApiResponse;
 import cn.edu.teamtoolbox.security.CurrentUserPrincipal;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -36,9 +39,10 @@ public class GroupFileController {
     public ApiResponse<FileView> upload(
             @PathVariable String groupId,
             @AuthenticationPrincipal CurrentUserPrincipal principal,
-            @RequestPart("file") MultipartFile file
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(required = false) String folderId
     ) {
-        return ApiResponse.ok(fileService.upload(groupId, principal.id(), file));
+        return ApiResponse.ok(fileService.upload(groupId, principal.id(), file, folderId));
     }
 
     @PostMapping("/groups/{groupId}/files/import-device/{deviceItemId}")
@@ -48,6 +52,28 @@ public class GroupFileController {
             @AuthenticationPrincipal CurrentUserPrincipal principal
     ) {
         return ApiResponse.ok(fileService.importDeviceFile(groupId, deviceItemId, principal.id()));
+    }
+
+    public record CreateFolderRequest(@NotBlank @Size(max = 80) String name) {}
+    public record MoveFileRequest(String folderId) {}
+
+    @GetMapping("/groups/{groupId}/file-folders")
+    public ApiResponse<List<GroupFileFolder>> listFolders(@PathVariable String groupId,
+            @AuthenticationPrincipal CurrentUserPrincipal principal) {
+        return ApiResponse.ok(fileService.listFolders(groupId, principal.id()));
+    }
+
+    @PostMapping("/groups/{groupId}/file-folders")
+    public ApiResponse<GroupFileFolder> createFolder(@PathVariable String groupId,
+            @AuthenticationPrincipal CurrentUserPrincipal principal, @Valid @RequestBody CreateFolderRequest request) {
+        return ApiResponse.ok(fileService.createFolder(groupId, principal.id(), request.name()));
+    }
+
+    @PatchMapping("/files/{fileId}/folder")
+    public ApiResponse<Void> moveFile(@PathVariable String fileId,
+            @AuthenticationPrincipal CurrentUserPrincipal principal, @RequestBody MoveFileRequest request) {
+        fileService.move(fileId, principal.id(), request.folderId());
+        return ApiResponse.ok(null);
     }
 
     @GetMapping("/groups/{groupId}/files")

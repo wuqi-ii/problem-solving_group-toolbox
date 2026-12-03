@@ -10,6 +10,8 @@ import cn.edu.teamtoolbox.user.UserEntity;
 import cn.edu.teamtoolbox.user.UserRepository;
 import cn.edu.teamtoolbox.task.TaskAssignmentRepository;
 import cn.edu.teamtoolbox.task.TaskRepository;
+import cn.edu.teamtoolbox.task.TaskDeliveryMode;
+import cn.edu.teamtoolbox.task.TaskStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -112,9 +114,15 @@ public class GroupService {
             String groupId, String requesterId, CreateInvitationRequest request
     ) {
         requireLeaderOrMemberManage(groupId, requesterId);
+        Instant now = Instant.now();
+        Instant deadline = request.expiresAt() != null ? request.expiresAt()
+                : now.plus(request.validHours() == null ? 72 : request.validHours(), ChronoUnit.HOURS);
+        if (!deadline.isAfter(now)) {
+            throw new BusinessException(ErrorCode.INVALID_ARGUMENT, "截止时间必须晚于当前时间");
+        }
         GroupInvitationEntity invitation = new GroupInvitationEntity(
                 groupId, newInvitationCode(), requesterId,
-                Instant.now().plus(request.validHours(), ChronoUnit.HOURS), request.maxUses());
+                deadline);
         return InvitationView.from(invitationRepository.save(invitation));
     }
 
@@ -146,14 +154,13 @@ public class GroupService {
         String code = request.code().trim().toUpperCase();
         GroupInvitationEntity invitation = invitationRepository.findByCodeForUpdate(code)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "邀请码无效"));
-        if (!"ACTIVE".equals(invitation.getStatus()) || invitation.getExpiresAt().isBefore(Instant.now())) {
-            throw new BusinessException(ErrorCode.CONFLICT, "邀请码已过期或已用完");
+        if (!"ACTIVE".equals(invitation.getStatus()) || !invitation.getExpiresAt().isAfter(Instant.now())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "邀请码已过期或已取消");
         }
         if (membershipRepository.findByGroupIdAndUserIdAndStatus(
                 invitation.getGroupId(), userId, "ACTIVE").isPresent()) {
             throw new BusinessException(ErrorCode.CONFLICT, "你已是该小组成员");
         }
-        invitation.useOnce();
         membershipRepository.findByGroupIdAndUserId(invitation.getGroupId(), userId)
                 .ifPresentOrElse(GroupMembershipEntity::reactivate,
                         () -> membershipRepository.save(new GroupMembershipEntity(
@@ -285,10 +292,20 @@ public class GroupService {
     }
 
     private void deactivateTaskAssignments(String groupId, String userId) {
-        taskAssignmentRepository.findAllByUserIdAndStatus(userId, "ACTIVE").stream()
-                .filter(assignment -> taskRepository.findById(assignment.getTaskId())
+        var taskIds = taskAssignmentRepository.findAllByUserIdAndStatus(userId, "ACTIVE").stream()
+                .map(assignment -> assignment.getTaskId())
+                .filter(taskId -> taskRepository.findById(taskId)
                         .map(task -> task.getGroupId().equals(groupId)).orElse(false))
-                .forEach(assignment -> assignment.deactivate());
+                .sorted().toList();
+        for (String taskId : taskIds) {
+            var task = taskRepository.lockById(taskId).orElseThrow();
+            var assignments = taskAssignmentRepository.findAllByTaskIdAndStatus(taskId, "ACTIVE");
+            assignments.stream().filter(item -> userId.equals(item.getUserId())).forEach(item -> item.deactivate());
+            if (task.getDeliveryMode() == TaskDeliveryMode.INDIVIDUAL && task.getStatus() != TaskStatus.CANCELLED) {
+                task.setStatus(TaskStatus.aggregateIndividual(assignments.stream()
+                        .filter(item -> "ACTIVE".equals(item.getStatus())).toList()));
+            }
+        }
     }
 
     private String newInvitationCode() {

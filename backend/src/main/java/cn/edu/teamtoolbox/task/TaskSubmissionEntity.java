@@ -29,6 +29,12 @@ public class TaskSubmissionEntity {
     @Column(name = "submitted_at", nullable = false)
     private Instant submittedAt;
 
+    @Column(name = "final_delivery", nullable = false)
+    private boolean finalDelivery = true;
+
+    public boolean isFinalDelivery() { return finalDelivery; }
+    public void setFinalDelivery(boolean finalDelivery) { this.finalDelivery = finalDelivery; }
+
     protected TaskSubmissionEntity() {
     }
 
@@ -43,6 +49,7 @@ public class TaskSubmissionEntity {
     }
 
     public String getId() { return id; }
+    public String getTaskId() { return taskId; }
     public int getVersionNo() { return versionNo; }
     public String getContent() { return content; }
     public String getAttachmentFileId() { return attachmentFileId; }
