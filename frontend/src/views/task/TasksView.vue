@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GroupDraft from '@/components/GroupDraft.vue'
 import { useRoute } from 'vue-router'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -81,12 +82,22 @@ const statusCounts = computed(() => {
   for (const s of statusOrder) counts[s] = tasks.value.filter(t => t.status === s).length
   return counts
 })
+const priorities: TaskPriority[] = ['URGENT', 'HIGH', 'NORMAL', 'LOW']
+const direction = ref('desc')
+const workflow: TaskStatus[] = ['NEEDS_CHANGES', 'SUBMITTED', 'IN_PROGRESS', 'OPEN', 'COMPLETED', 'CANCELLED']
 const visibleTasks = computed(() => tasks.value.filter((task) => {
   if (focusedId.value) return task.id === focusedId.value
   const matchesStatus = !statusFilter.value || task.status === statusFilter.value
   const query = keyword.value.trim().toLowerCase()
   return matchesStatus && (!query || task.title.toLowerCase().includes(query) || task.description?.toLowerCase().includes(query))
-}))
+ }).sort((a, b) =>
+  (priorities.indexOf(a.priority) - priorities.indexOf(b.priority)) * (direction.value === 'desc' ? 1 : -1)
+  || workflow.indexOf(a.status) - workflow.indexOf(b.status)
+  || (a.dueAt ? Date.parse(a.dueAt) : Infinity) - (b.dueAt ? Date.parse(b.dueAt) : Infinity)
+))
+const sections = computed(() => (direction.value === 'desc' ? priorities : [...priorities].reverse())
+  .map(priority => ({ priority, items: visibleTasks.value.filter(task => task.priority === priority) }))
+  .filter(section => section.items.length))
 
 async function initialize() {
   try {
@@ -345,6 +356,7 @@ onMounted(initialize)
       <span v-if="activeGroup" class="tt-pill tt-pill--brand">{{ activeGroup.name }}</span>
     </template>
     <template #actions>
+      <GroupDraft v-if="activeGroup" :key="activeGroup.id" :group="activeGroup" />
       <el-button v-if="canCreateTask" type="primary" :icon="Plus" :disabled="!activeGroupId" @click="openCreate">
         发布任务
       </el-button>
@@ -390,6 +402,10 @@ onMounted(initialize)
         </button>
       </div>
       <div class="tt-filter-inputs">
+        <el-select v-model="direction" aria-label="紧急度排序">
+          <el-option label="紧急度从高到低" value="desc" />
+          <el-option label="紧急度从低到高" value="asc" />
+        </el-select>
         <el-input
           v-model="keyword"
           clearable
@@ -403,11 +419,16 @@ onMounted(initialize)
     <div v-if="visibleTasks.length === 0" class="tt-surface">
       <el-empty :description="focusedId ? '该任务不存在或已无法访问' : '没有符合条件的任务'" />
     </div>
-    <section v-else class="task-list">
-      <details v-for="task in visibleTasks" :key="task.id" class="task-card" :open="focusedId === task.id">
+    <template v-else>
+    <section v-for="section in sections" :key="section.priority" class="task-list">
+      <header v-if="!focusedId" class="priority-heading">
+        <span class="priority-dot" :class="section.priority">{{ priorityText[section.priority] }}</span>
+        <strong>{{ section.items.length }} 项任务</strong>
+      </header>
+      <details v-for="task in section.items" :key="task.id" class="task-card" :open="focusedId === task.id">
         <summary class="task-summary">
           <span class="task-chevron" aria-hidden="true" />
-          <span class="priority-dot" :class="task.priority">{{ priorityText[task.priority] }}</span>
+          <span v-if="focusedId" class="priority-dot" :class="task.priority">{{ priorityText[task.priority] }}</span>
           <strong class="task-summary-title">{{ task.title }}</strong>
           <div class="task-tags">
             <el-tag size="small" :type="statusType[task.status]">{{ statusText[task.status] }}</el-tag>
@@ -621,6 +642,7 @@ onMounted(initialize)
         </div>
       </details>
     </section>
+    </template>
   </template>
 
   <el-dialog v-model="createVisible" :title="editingTask ? '编辑任务' : `在 ${activeGroup?.name ?? ''} 发布任务`" width="560px" @closed="editingTask = null">

@@ -33,7 +33,7 @@ watch(() => [String(route.params.groupId), String(route.params.userId)] as const
 <template>
   <PageHeader title="成员主页" subtitle="按共同小组权限读取成员资料">
     <template #actions>
-      <el-button :icon="ArrowLeft" @click="$router.push('/groups')">返回小组与成员</el-button>
+      <el-button :icon="ArrowLeft" @click="$router.push({ name: 'group-detail', params: { groupId: route.params.groupId } })">返回小组详情</el-button>
     </template>
   </PageHeader>
 

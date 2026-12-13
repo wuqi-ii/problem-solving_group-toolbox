@@ -18,6 +18,7 @@ const router = createRouter({
       children: [
         { path: '', name: 'workbench', component: () => import('@/views/workbench/DashboardView.vue'), meta: { title: '工作台' } },
         { path: 'groups', name: 'groups', component: () => import('@/views/group/GroupsView.vue'), meta: { title: '小组与成员' } },
+        { path: 'groups/:groupId', name: 'group-detail', component: () => import('@/views/group/GroupsView.vue'), meta: { title: '小组详情' } },
         { path: 'groups/:groupId/members/:userId', name: 'member-profile', component: () => import('@/views/group/MemberProfileView.vue'), meta: { title: '成员主页' } },
         { path: 'tasks', name: 'tasks', component: () => import('@/views/task/TasksView.vue'), meta: { title: '任务与成果' } },
         { path: 'collaboration', name: 'collaboration', component: () => import('@/views/collaboration/CollaborationView.vue'), meta: { title: '讨论与公告' } },

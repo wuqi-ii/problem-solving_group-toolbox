@@ -310,7 +310,7 @@ public class TaskService {
                 : fileRepository.findById(task.getAttachmentFileId()).map(GroupFileEntity::getDisplayName).orElse(null);
         return new TaskView(
                 task.getId(), task.getGroupId(), task.getTitle(), task.getDescription(), task.getPriority(),
-                effectiveStatus, task.getCreatedBy(), task.getDueAt(), assignees, historicalAssignees,
+                effectiveStatus, task.getCreatedBy(), task.getCreatedAt(), task.getDueAt(), assignees, historicalAssignees,
                 latest, submissions,
                 task.getDeliveryMode(), task.getCoordinatorId(), task.getAttachmentFileId(), attachmentName,
                 canFinalize(task, requesterId, active),

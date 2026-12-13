@@ -11,7 +11,7 @@ public record TaskView(
         TaskPriority priority,
         TaskStatus status,
         String createdBy,
-        Instant dueAt,
+        Instant createdAt, Instant dueAt,
         List<TaskAssigneeView> assignees,
         List<TaskAssigneeView> historicalAssignees,
         TaskSubmissionView latestSubmission,

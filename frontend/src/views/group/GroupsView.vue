@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Edit, Key, Plus, Promotion, Setting } from '@element-plus/icons-vue'
 
@@ -28,7 +29,16 @@ const selectedPermissions = ref<PermissionType[]>([])
 const groups = ref<GroupView[]>([])
 const session = useSessionStore()
 const members = ref<Record<string, MemberView[]>>({})
-const expanded = ref<string[]>([])
+const router = useRouter()
+const detailId = String(useRoute().params.groupId ?? '')
+const current = computed(() => groups.value.find(group => group.id === detailId))
+const query = ref('')
+const memberError = ref(false)
+const results = computed(() => {
+  const term = query.value.trim().toLowerCase()
+  return (members.value[detailId] ?? []).filter(member =>
+    [member.groupNickname, member.nickname, member.account].some(value => value?.toLowerCase().includes(term)))
+})
 const form = reactive({ name: '', description: '' })
 const permissionOptions: { value: PermissionType; label: string }[] = [
   { value: 'MEMBER_MANAGE', label: '成员管理' },
@@ -82,17 +92,19 @@ async function editMyNickname(groupId: string, member: MemberView) {
   }
 }
 
-async function handleExpand(opened: string | string[]) {
-  const groupIds = Array.isArray(opened) ? opened : [opened]
-  expanded.value = groupIds
-  for (const groupId of groupIds) {
-    if (members.value[groupId]) continue
-    try { members.value[groupId] = await listMembers(groupId) }
-    catch { ElMessage.error('成员列表加载失败') }
-  }
+async function loadRoster() {
+  memberError.value = false
+  try { members.value[detailId] = await listMembers(detailId) }
+  catch { memberError.value = true }
 }
 
-onMounted(refresh)
+onMounted(async () => {
+  await refresh()
+  if (current.value && router.currentRoute.value.params.groupId === detailId) {
+    session.switchGroup(detailId)
+    await loadRoster()
+  }
+})
 
 async function showInvitations(groupId: string) {
   invitationDeadline.value = new Date(Date.now() + 72 * 3600000)
@@ -188,6 +200,7 @@ async function leave(group: GroupView) {
   try {
     await ElMessageBox.confirm(`确定退出“${group.name}”？退出后将无法访问小组内容。`, '退出小组', { type: 'warning' })
     await leaveGroup(group.id)
+    if (detailId) void router.replace('/groups')
     delete members.value[group.id]
     await refresh()
     if (session.activeGroupId === group.id) session.switchGroup(groups.value[0]?.id ?? null)
@@ -203,12 +216,15 @@ const invitationStatus: Record<string, string> = { ACTIVE: '有效', EXPIRED: '�
 
 <template>
   <PageHeader
-    title="小组与成员"
-    subtitle="创建协作空间，统一管理成员角色、组内昵称、邀请码与权限"
+    :title="current?.name || '小组与成员'"
+    :subtitle="current ? current.description || '暂无小组简介' : '选择小组查看成员、角色与权限'"
   >
     <template #actions>
+      <el-button v-if="detailId" @click="router.push('/groups')">返回全部小组</el-button>
+      <template v-else>
       <el-button :icon="Key" @click="joinVisible = true">使用邀请码</el-button>
       <el-button type="primary" :icon="Plus" @click="dialogVisible = true">创建小组</el-button>
+      </template>
     </template>
   </PageHeader>
 
@@ -218,29 +234,33 @@ const invitationStatus: Record<string, string> = { ACTIVE: '有效', EXPIRED: '�
       <el-button type="primary" @click="dialogVisible = true">创建第一个小组</el-button>
     </el-empty>
   </div>
-  <el-collapse v-else v-model="expanded" class="group-list" @change="handleExpand">
-    <el-collapse-item v-for="group in groups" :key="group.id" :name="group.id">
-      <template #title>
-        <div class="group-title">
-          <div class="tt-avatar tt-avatar--lg" :style="avatarStyle(group.id)">
-            {{ avatarInitial(group.name) }}
-          </div>
-          <div class="group-title__info">
-            <strong>{{ group.name }}</strong>
-            <span>{{ group.description || '暂无小组简介' }}</span>
-          </div>
-          <div class="group-title__actions">
-            <span class="tt-pill" :class="group.myRole === 'LEADER' ? 'tt-pill--brand' : ''">
-              {{ group.myRole === 'LEADER' ? '组长' : '成员' }}
-            </span>
-            <el-button v-if="canManageMembers(group)" size="small" @click.stop="showInvitations(group.id)">邀请管理</el-button>
-            <el-button v-else size="small" type="danger" plain @click.stop="leave(group)">退出小组</el-button>
-          </div>
-        </div>
-      </template>
-
+  <div v-else-if="!detailId" class="group-list">
+    <router-link v-for="group in groups" :key="group.id" class="group-title group-link"
+      :to="{ name: 'group-detail', params: { groupId: group.id } }">
+      <div class="tt-avatar tt-avatar--lg" :style="avatarStyle(group.id)">{{ avatarInitial(group.name) }}</div>
+      <div class="group-title__info">
+        <strong>{{ group.name }}</strong>
+        <span>{{ group.description || '暂无小组简介' }}</span>
+      </div>
+      <span class="tt-pill">{{ group.myRole === 'LEADER' ? '组长' : '成员' }}</span>
+      <span>查看详情 ›</span>
+    </router-link>
+  </div>
+  <el-empty v-else-if="!current" description="小组不存在或已无法访问" />
+  <section v-else class="tt-surface">
+    <template v-for="group in [current]" :key="group.id">
+      <div class="roster-tools">
+        <strong>小组成员 {{ results.length }} / {{ members[group.id]?.length ?? 0 }}</strong>
+        <el-input v-model="query" clearable placeholder="搜索组内昵称、个人昵称或账号" aria-label="搜索小组成员" style="max-width: 280px"/>
+        <el-button v-if="canManageMembers(group)" @click="showInvitations(group.id)">邀请管理</el-button>
+        <el-button v-if="group.myRole !== 'LEADER'" type="danger" plain @click="leave(group)">退出小组</el-button>
+      </div>
+      <el-button v-if="memberError" @click="loadRoster">加载失败，点击重试</el-button>
+      <el-skeleton v-else-if="!members[group.id]" animated :rows="3" />
+      <el-empty v-else-if="!results.length" description="没有匹配的成员" />
+      <template v-else>
       <div class="desktop-member-table">
-        <el-table :data="members[group.id] ?? []" empty-text="正在加载成员">
+        <el-table :data="results" empty-text="正在加载成员">
           <el-table-column label="成员" min-width="200">
             <template #default="{ row }">
               <div style="display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap">
@@ -302,8 +322,7 @@ const invitationStatus: Record<string, string> = { ACTIVE: '有效', EXPIRED: '�
       </div>
 
       <div class="mobile-member-list">
-        <div v-if="!(members[group.id]?.length)" class="muted" style="padding: 12px 0">正在加载成员</div>
-        <article v-for="row in members[group.id] ?? []" :key="row.userId" class="mobile-member-card">
+        <article v-for="row in results" :key="row.userId" class="mobile-member-card">
           <div class="mobile-member-card__top">
             <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
               <span class="tt-avatar tt-avatar--sm" :style="avatarStyle(row.userId)">
@@ -348,8 +367,9 @@ const invitationStatus: Record<string, string> = { ACTIVE: '有效', EXPIRED: '�
           </div>
         </article>
       </div>
-    </el-collapse-item>
-  </el-collapse>
+      </template>
+    </template>
+  </section>
 
   <el-dialog v-model="dialogVisible" title="创建小组" width="480px">
     <el-form label-position="top">

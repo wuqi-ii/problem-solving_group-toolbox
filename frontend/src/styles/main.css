@@ -726,3 +726,11 @@ a:hover { color: var(--tt-brand-500); text-decoration: underline; }
   .studio-masthead { grid-template-columns: minmax(0, 1fr) 32%; gap: 4px; }
   .studio-masthead p { font-size: 12px; }
 }
+
+.group-list .group-link { margin: 0; padding: 16px 18px; text-decoration: none; color: var(--tt-text-muted); }
+.group-link + .group-link { border-top: 1px solid var(--tt-border); }
+.group-link:hover, .group-link:focus-visible { background: #f2f6ff; color: #3258cb; }
+.roster-tools, .priority-heading { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 16px; }
+.roster-tools strong { margin-right: auto; }
+.task-list + .task-list { margin-top: 20px; }
+.priority-heading { background: #f1f4fa; font-size: 13px; color: #465571; border-bottom: 1px solid var(--tt-border); }

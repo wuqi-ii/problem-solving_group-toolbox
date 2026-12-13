@@ -29,11 +29,16 @@ const groups = ref<GroupView[]>([])
 const mobileMenuVisible = ref(false)
 
 const activeGroupId = computed({
-  get: () => session.activeGroupId ?? '',
-  set: (value: string) => session.switchGroup(value || null),
+  get: () => route.name === 'groups' ? '' : session.activeGroupId ?? '',
+  set: (value: string) => {
+    session.switchGroup(value || null)
+    if (value && route.path.startsWith('/groups')) {
+      void router.push({ name: 'group-detail', params: { groupId: value } })
+    }
+  },
 })
 
-const isGroupScopedPage = computed(() => ['/tasks', '/files', '/collaboration'].includes(route.path))
+const isGroupScopedPage = computed(() => route.name === 'group-detail' || ['/tasks', '/files', '/collaboration'].includes(route.path))
 
 type NavItem = {
   path: string
@@ -193,7 +198,7 @@ async function signOut() {
             <el-select
               v-model="activeGroupId"
               size="small"
-              placeholder="暂无小组"
+              :placeholder="groups.length ? '选择小组查看详情' : '暂无小组'"
               aria-label="切换当前小组"
               :disabled="groups.length === 0"
             >
@@ -222,7 +227,7 @@ async function signOut() {
       </header>
 
       <main class="content">
-        <RouterView />
+        <RouterView :key="route.path" />
       </main>
     </div>
 

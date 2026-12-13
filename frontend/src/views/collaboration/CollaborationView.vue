@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GroupDraft from '@/components/GroupDraft.vue'
 import { useRoute } from 'vue-router'
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -128,6 +129,7 @@ onMounted(initialize)
     title="讨论与公告"
     subtitle="集中记录小组讨论、决定和重要通知，按当前小组隔离展示"
   >
+    <template #actions><GroupDraft v-if="activeGroup" :key="activeGroup.id" :group="activeGroup" discussion /></template>
     <template #badge>
       <span v-if="activeGroup" class="tt-pill tt-pill--brand">{{ activeGroup.name }}</span>
     </template>
